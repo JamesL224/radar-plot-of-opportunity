@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Radar Plot of Opportunity — Web</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg:#0f172a; --card:#111827; --muted:#6b7280; --fg:#e5e7eb; --accent:#22d3ee; }
+    html, body { height: 100%; margin: 0; font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif; background: var(--bg); color: var(--fg); }
+    .wrap { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    h1 { font-size: 28px; margin: 0 0 12px; letter-spacing: 0.2px; }
+    .sub { color: var(--muted); margin-bottom: 20px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 14px; }
+    .card { background: var(--card); border: 1px solid #1f2937; border-radius: 16px; padding: 16px; }
+    .controls { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+    .control { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+    .control label { font-weight: 600; font-size: 14px; }
+    .control input[type=range] { width: 100%; }
+    .valpill { font-variant-numeric: tabular-nums; background: #0b1220; border: 1px solid #1f2937; padding: 4px 8px; border-radius: 10px; min-width: 3ch; text-align: right; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button { background: #0ea5e9; color: white; border: 0; border-radius: 10px; padding: 8px 12px; font-weight: 600; cursor: pointer; }
+    button.ghost { background: transparent; border: 1px solid #374151; color: var(--fg); }
+    button:active { transform: translateY(1px); }
+    .textarea { width: 100%; min-height: 90px; background: #0b1220; border: 1px solid #1f2937; color: var(--fg); border-radius: 12px; padding: 10px; }
+    .small { color: var(--muted); font-size: 12px; }
+    .plot { height: 540px; }
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: 1fr; }
+      .controls { grid-template-columns: 1fr; }
+      .plot { height: 460px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Radar Plot of Opportunity</h1>
+    <div class="sub">Capacity-first visualization. Closer to center is worse (0), farther out is better (10).</div>
+    <div class="grid">
+      <div class="card">
+        <div id="plot" class="plot"></div>
+        <div class="row" style="margin-top:12px">
+          <button id="btn-download">Download PNG</button>
+          <button id="btn-reset" class="ghost">Reset</button>
+          <button id="btn-random" class="ghost">Randomize</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="controls" id="controls"></div>
+        <div style="height:12px"></div>
+        <div class="row">
+          <button id="btn-save" class="ghost">Copy JSON</button>
+          <button id="btn-load" class="ghost">Load JSON</button>
+        </div>
+        <div style="height:8px"></div>
+        <textarea id="jsonbox" class="textarea" placeholder='{"sleep_hygiene":6, ...}'></textarea>
+        <div class="small">Tip: paste values JSON and “Load JSON” to populate sliders.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DOMAINS = [
+      ["sleep_hygiene","Sleep Hygiene"],
+      ["occupational_satisfaction","Occupational Satisfaction"],
+      ["family_support","Family / Community Support"],
+      ["socioeconomic_status","Socioeconomic Status"],
+      ["strength","Strength"],
+      ["endurance","Endurance"],
+      ["flexibility","Flexibility"],
+      ["joint_mobility","Joint Mobility"],
+      ["diet","Diet Quality"],
+      ["hydration","Hydration"],
+    ];
+
+    // State
+    const state = Object.fromEntries(DOMAINS.map(([k]) => [k, 5]));
+
+    const controlsRoot = document.getElementById("controls");
+
+    function controlRow(key, label) {
+      const wrap = document.createElement("div");
+      wrap.className = "control";
+
+      const lab = document.createElement("label");
+      lab.htmlFor = key;
+      lab.textContent = label;
+
+      const pill = document.createElement("div");
+      pill.className = "valpill";
+      pill.id = key + "-val";
+      pill.textContent = state[key].toFixed(1);
+
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = "0"; slider.max = "10"; slider.step = "0.1";
+      slider.value = state[key];
+      slider.id = key;
+      slider.addEventListener("input", (e) => {
+        state[key] = parseFloat(e.target.value);
+        document.getElementById(key+"-val").textContent = state[key].toFixed(1);
+        draw();
+      });
+
+      wrap.appendChild(lab);
+      wrap.appendChild(pill);
+      wrap.appendChild(slider);
+      return wrap;
+    }
+
+    // Build controls
+    DOMAINS.forEach(([k, label]) => controlsRoot.appendChild(controlRow(k,label)));
+
+    function valuesList() { return DOMAINS.map(([k]) => state[k]); }
+    function labelsList() { return DOMAINS.map(([_,label]) => label); }
+
+    function draw() {
+      const r = valuesList();
+      const theta = labelsList();
+
+      // Close loop
+      const rClosed = [...r, r[0]];
+      const thetaClosed = [...theta, theta[0]];
+
+      const data = [{
+        type: "scatterpolar",
+        r: rClosed,
+        theta: thetaClosed,
+        mode: "lines",
+        fill: "toself",
+        line: { width: 3 },
+        hovertemplate: "%{theta}: %{r:.1f}/10<extra></extra>"
+      }];
+
+      const layout = {
+        polar: {
+          radialaxis: {
+            visible: true,
+            range: [0,10],
+            tickvals: [0,2,4,6,8,10],
+            tickfont: { color: "#94a3b8" },
+            gridcolor: "#1f2937"
+          },
+          angularaxis: {
+            tickfont: { color: "#e5e7eb" },
+            gridcolor: "#1f2937"
+          },
+          bgcolor: "#0b1220"
+        },
+        paper_bgcolor: "#0f172a",
+        plot_bgcolor: "#0f172a",
+        margin: { t: 20, r: 20, b: 20, l: 20 },
+        showlegend: false,
+      };
+
+      Plotly.react("plot", data, layout, {responsive: true, displayModeBar: false});
+    }
+
+    // Buttons
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      Object.keys(state).forEach(k => state[k] = 5);
+      DOMAINS.forEach(([k]) => {
+        const s = document.getElementById(k);
+        s.value = state[k];
+        document.getElementById(k+"-val").textContent = state[k].toFixed(1);
+      });
+      draw();
+    });
+
+    document.getElementById("btn-random").addEventListener("click", () => {
+      Object.keys(state).forEach(k => state[k] = Math.round((Math.random()*10)*10)/10);
+      DOMAINS.forEach(([k]) => {
+        const s = document.getElementById(k);
+        s.value = state[k];
+        document.getElementById(k+"-val").textContent = state[k].toFixed(1);
+      });
+      draw();
+    });
+
+    document.getElementById("btn-download").addEventListener("click", () => {
+      Plotly.downloadImage("plot", {format: "png", filename: "radar_plot_of_opportunity"});
+    });
+
+    document.getElementById("btn-save").addEventListener("click", () => {
+      const obj = Object.fromEntries(DOMAINS.map(([k,l]) => [k, state[k]]));
+      const box = document.getElementById("jsonbox");
+      box.value = JSON.stringify(obj, null, 2);
+      box.select();
+      document.execCommand("copy");
+    });
+
+    document.getElementById("btn-load").addEventListener("click", () => {
+      try {
+        const obj = JSON.parse(document.getElementById("jsonbox").value);
+        DOMAINS.forEach(([k]) => {
+          if (typeof obj[k] === "number") state[k] = Math.max(0, Math.min(10, obj[k]));
+        });
+        DOMAINS.forEach(([k]) => {
+          const s = document.getElementById(k);
+          s.value = state[k];
+          document.getElementById(k+"-val").textContent = state[k].toFixed(1);
+        });
+        draw();
+      } catch (e) {
+        alert("Invalid JSON");
+      }
+    });
+
+    // Initial draw
+    draw();
+  </script>
+</body>
+</html>
